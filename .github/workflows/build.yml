@@ -1,97 +1,42 @@
-name: Build Mania
+name: Build Mania Switch
 
 on:
+  workflow_dispatch:
   push:
-    paths:
-      - dependencies/**
-      - SonicMania/**
-      - .github/workflows/build.yml
-      - CMakeLists.txt
     branches:
       - master
 
-env:
-  GENERAL_FLAGS: "-DWITH_RSDK=OFF -DCMAKE_BUILD_TYPE=Release"
-  V5_FLAGS: "-DRETRO_REVISION=2"
-  V5U_FLAGS: "-DRETRO_REVISION=3"
-  # Normally you would use $VCPKG_INSTALLATION_PATH, but it's broken...so hardcode C:/vcpkg
-  GENERAL_WIN_FLAGS: "-DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
-  WIN32_FLAGS: "-DVCPKG_TARGET_TRIPLET=x86-windows-static -A Win32"
-  WIN64_FLAGS: "-DVCPKG_TARGET_TRIPLET=x64-windows-static"
-
 jobs:
-  mania-windows:
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - name: Build Mania
-        run: |
-          cmake -B build_v5 ${{env.GENERAL_FLAGS}} ${{env.GENERAL_WIN_FLAGS}} ${{env.WIN32_FLAGS}} ${{env.V5_FLAGS}}
-          cmake --build build_v5 --parallel --config Release
-          cmake -B build_v5U ${{env.GENERAL_FLAGS}} ${{env.GENERAL_WIN_FLAGS}} ${{env.WIN32_FLAGS}} ${{env.V5U_FLAGS}}
-          cmake --build build_v5U --parallel --config Release
-      - name: Move artifacts
-        run: |
-          mkdir artifacts
-          mkdir artifacts/v5
-          mkdir artifacts/v5U
-          mv ./build_v5/Release/*.dll ./artifacts/v5/
-          mv ./build_v5U/Release/*.dll ./artifacts/v5U/
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: mania-windows
-          path: artifacts
-  mania-windows-x64:
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - name: Build Mania
-        run: |
-          cmake -B build_v5 ${{env.GENERAL_FLAGS}} ${{env.GENERAL_WIN_FLAGS}} ${{env.WIN64_FLAGS}} ${{env.V5_FLAGS}}
-          cmake --build build_v5 --parallel --config Release
-          cmake -B build_v5U ${{env.GENERAL_FLAGS}} ${{env.GENERAL_WIN_FLAGS}} ${{env.WIN64_FLAGS}} ${{env.V5U_FLAGS}}
-          cmake --build build_v5U --parallel --config Release
-      - name: Move artifacts
-        run: |
-          mkdir artifacts
-          mkdir artifacts/v5
-          mkdir artifacts/v5U
-          mv ./build_v5/Release/*.dll ./artifacts/v5/
-          mv ./build_v5U/Release/*.dll ./artifacts/v5U/
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: mania-windows-x64
-          path: artifacts
-  mania-linux:
+  mania-switch:
     runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkita64:latest
+
     steps:
-      - name: Checkout
+      - name: Checkout repository with submodules
         uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Build Mania
+
+      - name: Install Switch dependencies
         run: |
-          cmake -B build_v5 ${{env.GENERAL_FLAGS}} ${{env.V5_FLAGS}}
-          cmake --build build_v5 --parallel
-          cmake -B build_v5U ${{env.GENERAL_FLAGS}} ${{env.V5U_FLAGS}}
-          cmake --build build_v5U --parallel
-      - name: Move artifacts
+          dkp-pacman -Syu --noconfirm switch-dev switch-libogg switch-libtheora switch-sdl2 switch-glad
+
+      - name: Configure and build Switch NRO
         run: |
-          mkdir artifacts
-          mkdir artifacts/v5
-          mkdir artifacts/v5U
-          mv ./build_v5/lib*.so ./artifacts/v5/
-          mv ./build_v5U/lib*.so ./artifacts/v5U/
-      - name: Upload artifacts
+          cmake -B build --fresh -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel --config Release
+
+      - name: Collect NRO and shaders
+        run: |
+          mkdir -p artifacts
+          find build -name "*.nro" -exec cp {} artifacts/ \;
+          if [ -d "dependencies/RSDKv5/shaders" ]; then
+            cp -r dependencies/RSDKv5/shaders artifacts/
+          fi
+
+      - name: Upload Switch artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mania-linux
+          name: sonic-mania-switch
           path: artifacts
